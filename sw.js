@@ -1,6 +1,6 @@
 // Service worker: keeps the whole app on the device so it opens with no signal.
 // Bump VERSION whenever files change so devices pick up the update.
-const VERSION = 'herdbook-v4';
+const VERSION = 'herdbook-v5';
 const FILES = [
   './', './index.html', './config.js', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/util.js', './js/model.js', './js/tags.js', './js/vaccines.js', './js/merge.js',

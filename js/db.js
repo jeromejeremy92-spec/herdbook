@@ -44,6 +44,11 @@ export function putRecords(recs) {
   return tx('records', 'readwrite', s => { for (const r of recs) s.put(r); });
 }
 
+export function deleteRecords(ids) {
+  if (!ids.length) return Promise.resolve();
+  return tx('records', 'readwrite', s => { for (const id of ids) s.delete(id); });
+}
+
 export const getMeta = key => tx('meta', 'readonly', s => reqP(s.get(key))).then(r => (r ? r.value : undefined));
 export const setMeta = (key, value) => tx('meta', 'readwrite', s => { s.put({ key, value }); });
 

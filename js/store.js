@@ -19,9 +19,19 @@ export async function init() {
     await db.setMeta('deviceId', deviceId);
   }
   const all = await db.loadAll();
-  for (const r of all) (maps[r.kind] || (maps[r.kind] = new Map())).set(r.id, r);
+  const stray = [];
+  for (const r of all) {
+    if (isStray(r)) { stray.push(r.id); continue; }
+    (maps[r.kind] || (maps[r.kind] = new Map())).set(r.id, r);
+  }
+  // Left behind by an older version: a copy of the farm settings under its cloud id.
+  // Removed only from this device, never deleted in the cloud (that row is the real one).
+  await db.deleteRecords(stray);
   version++;
 }
+
+// The farm settings live under the single id 'farm'; any other settings record is a stray copy.
+const isStray = r => r.kind === 'settings' && r.id !== 'farm';
 
 export const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 function changed() {
@@ -92,6 +102,7 @@ export async function markClean(sent) {
 export async function applyRemote(remotes) {
   const out = [];
   for (const r of remotes) {
+    if (isStray(r)) continue;
     if (!maps[r.kind]) maps[r.kind] = new Map();
     const local = maps[r.kind].get(r.id);
     const m = mergeRecord(local, r);
