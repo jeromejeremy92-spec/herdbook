@@ -122,6 +122,23 @@ export function beep(ok = true) {
   } catch { /* sound not available */ }
 }
 
+/** Running from the Home Screen / Dock icon rather than a browser tab? */
+export const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isMacSafari = () => !isIOS() && /Macintosh/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
+
+/** How to put HerdBook on this device, in one short list. */
+export function installSteps() {
+  if (isIOS()) return `<ol class="small">
+      <li>In <b>Safari</b>, tap the <b>Share</b> button <span aria-hidden="true">(□ with an arrow up)</span>.</li>
+      <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      <li>From now on open HerdBook from the new <b>icon</b>, not from Safari. It works with no signal.</li>
+      <li>The icon keeps its own copy: open it once with signal, go to <b>Settings → Cloud sync</b> and sign in with your farm login so your records come across.</li>
+    </ol>`;
+  if (isMacSafari()) return `<ol class="small"><li>In Safari choose <b>File → Add to Dock</b>.</li><li>Open HerdBook from the Dock and sign in to Cloud sync once.</li></ol>`;
+  return `<ol class="small"><li>In Chrome or Edge, click the <b>install</b> icon at the right of the address bar (or menu → <b>Install HerdBook</b>).</li><li>Open it from the new icon and sign in to Cloud sync once.</li></ol>`;
+}
+
 export function emptyState(title, text, action = '') {
   return `<div class="empty"><h3>${esc(title)}</h3><p>${text}</p>${action}</div>`;
 }

@@ -6,26 +6,32 @@ import { searchTags, highlightTag, normTag, parseQuery } from '../tags.js';
 import { programme, TREATMENTS, applies, nextDueFor, STATUS_LABEL } from '../vaccines.js';
 import { analyseVisit, expectedFor, onFarm, vaccineOverview } from '../analysis.js';
 import { esc, todayISO, fmtDate, fmtTime, fmtDateTime } from '../util.js';
-import { $, $$, toast, confirmBox, chips, speciesOptions, statusBadge, beep, emptyState, go, speciesIcon } from '../ui.js';
+import { $, $$, toast, confirmBox, chips, speciesOptions, statusBadge, beep, emptyState, go, speciesIcon, isInstalled, installSteps } from '../ui.js';
 import { quickAddAnimal } from './herd.js';
+import { latestHeadCount } from './headcount.js';
 
 // ------------------------------------------------------------------ home
 export function home(el) {
   const animals = onFarm();
   const s = store.settings();
   const open = store.visitsNewestFirst().filter(v => !v.endedAt);
-  const done = store.visitsNewestFirst().filter(v => v.endedAt).slice(0, 30);
+  const done = store.visitsNewestFirst().filter(v => v.endedAt && v.mode !== 'headcount').slice(0, 30);
   const missing = animals.filter(a => a.status === 'missing').length;
   const ov = vaccineOverview(s);
   const vaxNeeds = ov.reduce((n, x) => n + x.needs, 0);
   const compulsory = ov.filter(x => x.v.status === 'compulsory').reduce((n, x) => n + x.needs, 0);
 
+  const showInstall = !isInstalled() && localStorage.getItem('hb-install-hint') !== 'off';
   el.innerHTML = `
+    ${showInstall ? `<div class="card install-hint"><div class="spread"><b>📲 Put HerdBook on your Home Screen</b><button class="link-btn small" id="hide-install">Hide</button></div>
+      <p class="small">You are using HerdBook inside the browser. Install it as an app icon so it opens straight away and works with no signal:</p>${installSteps()}</div>` : ''}
     ${!s.farmName ? `<div class="card hint"><b>Welcome to HerdBook.</b> Start by adding your farm details in <a href="#/settings">Settings</a>, then add your animals in <a href="#/herd">Herd</a> — or just start counting and add animals as you go.</div>` : ''}
     <div class="stat-row">
       ${SPECIES_KEYS.map(k => {
         const n = animals.filter(a => a.species === k).length;
-        return `<a class="stat" href="#/herd?species=${k}"><span class="stat-ico">${SPECIES[k].icon}</span><b>${n}</b><small>${SPECIES[k].label}</small></a>`;
+        const hc = latestHeadCount(k);
+        const showHc = hc && hc.total > n;
+        return `<a class="stat" href="${showHc ? '#/headcount' : `#/herd?species=${k}`}"><span class="stat-ico">${SPECIES[k].icon}</span><b>${showHc ? hc.total : n}</b><small>${SPECIES[k].label}</small>${showHc ? `<small class="d-block muted">head count · ${n} tagged</small>` : ''}</a>`;
       }).join('')}
     </div>
     ${open.map(v => `
@@ -51,6 +57,8 @@ export function home(el) {
         <span class="chev">›</span></a>`;
     }).join('')}</div>` : emptyState('No visits yet', 'When you go out to the animals, tap <b>Start a count</b>. Each visit is saved with the date, the place and exactly which tags you saw.')}
   `;
+  const h = $('#hide-install', el);
+  if (h) h.onclick = () => { localStorage.setItem('hb-install-hint', 'off'); h.closest('.card').remove(); };
 }
 
 // ------------------------------------------------------------------ start a visit
@@ -295,7 +303,8 @@ function liveVisit(el, v0) {
         (v.species || []).map(sp => `<div class="tally-group"><h3>${SPECIES[sp].icon} ${SPECIES[sp].label}</h3>${SPECIES[sp].classes.map(c => {
           const n = v.tallies?.[sp]?.[c.key] || 0;
           return `<div class="tally"><span>${esc(c.short || c.label)}</span><div class="stepper">
-            <button class="step" data-tally="${sp}|${c.key}|-1" aria-label="minus">−</button><b>${n}</b>
+            <button class="step" data-tally="${sp}|${c.key}|-1" aria-label="minus">−</button>
+            <input class="tally-num" type="number" inputmode="numeric" min="0" step="1" data-tally-set="${sp}|${c.key}" value="${n || ''}" placeholder="0" aria-label="${esc(c.label)}">
             <button class="step" data-tally="${sp}|${c.key}|1" aria-label="plus">+</button></div></div>`;
         }).join('')}</div>`).join('');
     }
@@ -403,6 +412,17 @@ function liveVisit(el, v0) {
       if (Number(d) > 0) beep(true);
     }
   });
+  el.addEventListener('change', async e => {
+    const i = e.target.closest('[data-tally-set]');
+    if (!i) return;
+    const [sp, cls] = i.dataset.tallySet.split('|');
+    const v = visitNow();
+    const tallies = structuredClone(v.tallies || {});
+    tallies[sp] = tallies[sp] || {};
+    tallies[sp][cls] = Math.max(0, Math.round(Number(i.value) || 0));
+    await store.save('visit', { ...v, tallies });
+  });
+  el.addEventListener('focusin', e => { if (e.target.matches?.('.tally-num')) setTimeout(() => e.target.select(), 0); });
   $('#finish', el).onclick = async () => {
     const v = visitNow();
     const exp = expected();
@@ -420,7 +440,8 @@ function liveVisit(el, v0) {
     onChange() {
       if (!store.get('visit', v0.id)) { go('#/count'); return; }
       if (store.get('visit', v0.id).endedAt) { go(`#/visit/${v0.id}`); return; }
-      renderProgress(); renderResults(); renderLast(); renderPanel();
+      renderProgress(); renderResults(); renderLast();
+      if (!document.activeElement?.classList.contains('tally-num')) renderPanel();
     },
   };
 }
@@ -460,7 +481,7 @@ function visitReport(el, v) {
       </tbody></table>
     </div>
 
-    ${r.byTreatment.size ? `<div class="card"><h2>💉 Given on this visit</h2><ul>${[...r.byTreatment].map(([k, n]) => `<li><b>${esc(k)}</b>: ${n} tagged animal${n === 1 ? '' : 's'}${r.untaggedTotal ? ` + ${r.untaggedTotal} without tag` : ''}</li>`).join('')}</ul>
+    ${v.vax?.length ? `<div class="card"><h2>💉 Given on this visit</h2><ul>${v.vax.map(x => { const n = r.byTreatment.get(x.name) || 0; return `<li><b>${esc(x.name)}</b>: ${n} tagged animal${n === 1 ? '' : 's'}${r.untaggedTotal ? ` + ${r.untaggedTotal} without tag` : ''}</li>`; }).join('')}</ul>
       ${v.vax?.length ? `<p class="muted small">${v.vax.map(x => `${esc(x.name)}: ${esc(x.product || '')} ${x.batch ? 'batch ' + esc(x.batch) : ''} ${esc(x.dose || '')}`).join('<br>')}</p>` : ''}</div>` : ''}
 
     <div class="card"><h2>Not seen (${r.notSeen.length})</h2>${tagList(r.notSeen, 'All expected animals were seen. 🎉')}</div>

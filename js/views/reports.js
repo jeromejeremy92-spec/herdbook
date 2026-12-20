@@ -3,7 +3,7 @@
 
 import * as store from '../store.js';
 import { SPECIES, SPECIES_KEYS, classLabel, sexLabel, STATUSES } from '../model.js';
-import { programme, vaccineStatus, applies, STATUS_LABEL, monthNames, SOURCES } from '../vaccines.js';
+import { programme, vaccineStatus, applies, STATUS_LABEL, SOURCES, windowsLabel, MONTH_NAMES } from '../vaccines.js';
 import { analyseVisit, stockRegister, onFarm, vaccineOverview } from '../analysis.js';
 import { parseQuery, normTag } from '../tags.js';
 import { esc, todayISO, fmtDate, fmtDateTime, fmtTime, ageLabel, isoDate, toCSV, addMonths } from '../util.js';
@@ -29,6 +29,8 @@ export function home(el) {
     </form>
     <div class="card"><h2>📅 Vaccination schedule</h2><p class="muted small">Programme, when each vaccine is due and a per-animal table of last/next dates.</p>
       <div class="row-btns">${SPECIES_KEYS.map(k => `<a class="btn" href="#/report/schedule?species=${k}">${SPECIES[k].icon} ${SPECIES[k].label}</a>`).join('')}</div></div>
+    <div class="card"><h2>🗓 Vaccination calendar</h2><p class="muted small">One page: which vaccine in which month, as planned for this farm.</p>
+      <div class="row-btns">${SPECIES_KEYS.map(k => `<a class="btn" href="#/report/calendar?species=${k}">${SPECIES[k].icon} ${SPECIES[k].label}</a>`).join('')}<a class="btn" href="#/report/calendar">All</a></div></div>
     <div class="card"><h2>📋 Herd register</h2><p class="muted small">All animals on the farm with tag, type, age and last seen.</p>
       <div class="row-btns">${SPECIES_KEYS.map(k => `<a class="btn" href="#/report/register?species=${k}">${SPECIES[k].icon} ${SPECIES[k].label}</a>`).join('')}<a class="btn" href="#/report/register">All</a></div></div>
     <form class="card form" id="stock"><h2>📒 Stock register (reg. 33)</h2>
@@ -73,6 +75,7 @@ export function show(el, [kind, id], qs) {
   try {
     if (kind === 'cert') html = certificate(qs);
     else if (kind === 'schedule') html = schedule(qs.get('species') || 'cattle');
+    else if (kind === 'calendar') html = calendarPaper(qs.get('species'));
     else if (kind === 'register') html = register(qs.get('species'));
     else if (kind === 'stock') html = stockReport(qs.get('species') || 'cattle', qs.get('from'), qs.get('to'));
     else if (kind === 'visit') html = visitPaper(id);
@@ -83,7 +86,7 @@ export function show(el, [kind, id], qs) {
   }
   el.innerHTML = `
     <div class="report-bar no-print"><button class="btn ghost" id="back">‹ Back</button><button class="btn primary" id="print">🖨 Print / Save PDF</button></div>
-    <div class="paper ${kind === 'schedule' ? 'landscape' : ''}">${html}</div>`;
+    <div class="paper ${kind === 'schedule' || kind === 'calendar' ? 'landscape' : ''}">${html}</div>`;
   $('#back', el).onclick = () => history.back();
   $('#print', el).onclick = () => {
     window.print();
@@ -133,7 +136,13 @@ function selectAnimals(qs) {
 
 function certificate(qs) {
   const animals = selectAnimals(qs).sort((a, b) => normTag(a.tag).localeCompare(normTag(b.tag), undefined, { numeric: true }));
-  if (!animals.length) return farmHeader('Vaccination & treatment record') + '<p>No animals match this selection.</p>';
+  const flockSp = !qs.get('tags') && !qs.get('soldFrom') && !qs.get('animal') ? qs.get('species') : null;
+  if (!animals.length) {
+    const fr = flockSp ? flockRounds(flockSp) : '';
+    if (!fr) return farmHeader('Vaccination & treatment record') + '<p>No animals match this selection.</p>';
+    return farmHeader('Vaccination & treatment record', `${SPECIES[flockSp].label} — animals without ear tags`) + fr +
+      `<p class="small">I declare that the information above is a true record of the vaccinations and treatments given to these animals.</p>${signature()}${footer()}`;
+  }
   const s = store.settings();
   const species = [...new Set(animals.map(a => a.species))];
   const detail = qs.get('detail') === '1' || animals.length === 1;
@@ -155,6 +164,8 @@ function certificate(qs) {
       <p class="small">* compulsory by law. Dates show the most recent vaccination.</p>`;
   }
 
+  if (flockSp) html += flockRounds(flockSp);
+
   if (detail) {
     html += '<h2>Full history per animal</h2>';
     for (const a of animals) {
@@ -168,6 +179,34 @@ function certificate(qs) {
   }
   html += `<p class="small">I declare that the information above is a true record of the vaccinations and treatments given to these animals.</p>${signature()}${footer()}`;
   return html;
+}
+
+/** Vaccinations given to animals without ear tags (counted in groups on vaccinating visits). */
+function flockRounds(sp) {
+  const visits = store.visitsNewestFirst().filter(v => v.mode === 'vaccinate' && v.tallies?.[sp] && Object.values(v.tallies[sp]).some(n => n > 0)).slice().reverse();
+  if (!visits.length) return '';
+  return `<h2>${SPECIES[sp].label} without ear tags — vaccinated as a group</h2>
+    <table class="p-tbl small"><thead><tr><th>Date</th><th>Place</th><th>Head (by type)</th><th>Vaccine / treatment</th><th>Product</th><th>Batch</th><th>Given by</th></tr></thead><tbody>
+    ${visits.map(v => {
+      const t = v.tallies[sp];
+      const n = Object.values(t).reduce((a, b) => a + b, 0);
+      const by = Object.entries(t).filter(([, x]) => x > 0).map(([c, x]) => `${x} ${esc(classLabel(sp, c))}`).join(', ');
+      return (v.vax || []).map((x, i) => `<tr>${i === 0 ? `<td rowspan="${v.vax.length}">${fmtDate(v.date)}</td><td rowspan="${v.vax.length}">${esc(v.place || '')}</td><td rowspan="${v.vax.length}"><b>${n}</b><br><small>${by}</small></td>` : ''}<td>${esc(x.name)}</td><td>${esc(x.product || '')}</td><td>${esc(x.batch || '')}</td><td>${esc(v.by || '')}</td></tr>`).join('');
+    }).join('')}</tbody></table>`;
+}
+
+// ------------------------------------------------------------------ calendar (printable)
+function calendarPaper(sp) {
+  const s = store.settings();
+  const list = programme(s).filter(v => v.enabled && (!sp || v.species.includes(sp)));
+  const noMonth = list.filter(v => !v.months?.length);
+  return farmHeader(`Vaccination calendar${sp ? ' — ' + SPECIES[sp].label : ''}`, 'Months this farm plans to vaccinate') + `
+    <table class="p-tbl small cal-tbl"><thead><tr><th>Vaccine</th><th>Animals</th>${MONTH_NAMES.map(m => `<th>${m.slice(0, 3)}</th>`).join('')}</tr></thead><tbody>
+    ${list.filter(v => v.months?.length).map(v => `<tr><td><b>${esc(v.name)}</b>${v.status === 'compulsory' ? ' *' : ''}</td><td>${v.species.filter(x => !sp || x === sp).map(x => SPECIES[x].label).join(', ')}</td>${MONTH_NAMES.map((_, i) => `<td class="${v.months.includes(i + 1) ? 'cal-on' : ''}">${v.months.includes(i + 1) ? '●' : ''}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>
+    <p class="small">* compulsory by law (Animal Health Regulations 2018) — never more than 12 months between anthrax vaccinations for cattle.</p>
+    ${noMonth.length ? `<h2>No set month</h2><ul class="small">${noMonth.map(v => `<li><b>${esc(v.name)}</b> — ${esc(v.timing || '')}</li>`).join('')}</ul>` : ''}
+    <p class="small">Months are suggestions from common Namibian practice, adjusted by the farm. Confirm with your state veterinarian.</p>${footer()}`;
 }
 
 // ------------------------------------------------------------------ schedule
@@ -187,19 +226,20 @@ function schedule(sp) {
       // animals due in this month; the first month also carries everything already overdue
       const due = Object.values(groups).flat().filter(x => x.st.due && (x.st.due.slice(0, 7) === ym || (i === 0 && x.st.due.slice(0, 7) < ym))).length;
       if (due) items.push(`${esc(v.name)} — ${due}`);
-      else if (v.months?.includes(m)) items.push(`<span class="p-muted">${esc(v.name)} (usual month)</span>`);
+      else if (v.months?.includes(m)) items.push(`<span class="p-muted">${esc(v.name)} (planned ${esc(windowsLabel(v.months))})</span>`);
     }
     months.push({ iso, items });
   }
-  const MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const MN = MONTH_NAMES;
 
   return farmHeader(`Vaccination schedule — ${SPECIES[sp].label}`, `${animals.length} animals on farm`) + `
     <h2>Programme</h2>
     <table class="p-tbl small"><thead><tr><th>Vaccine</th><th>Status</th><th>When</th><th>Due / overdue now</th></tr></thead><tbody>
       ${ov.map(({ v, groups }) => `<tr><td><b>${esc(v.name)}</b>${v.law ? `<br><small>${esc(v.law)}</small>` : ''}</td><td>${STATUS_LABEL[v.status]}</td>
-        <td>${esc(v.timing || '')}${v.months ? `<br><small>Usual: ${monthNames(v.months)}</small>` : ''}${v.notes ? `<br><small>${esc(v.notes)}</small>` : ''}</td>
+        <td>${v.months?.length ? `<b>${esc(windowsLabel(v.months))}</b><br>` : ''}${esc(v.timing || '')}${v.notes ? `<br><small>${esc(v.notes)}</small>` : ''}</td>
         <td>${groups.overdue.length + groups.due.length + groups.missed.length} now · ${groups.soon.length} within 30 days</td></tr>`).join('')}
     </tbody></table>
+    ${flockRounds(sp)}
     <h2>Next 12 months</h2>
     <table class="p-tbl small"><tbody>${months.map(m => `<tr><th>${MN[Number(m.iso.slice(5, 7)) - 1]} ${m.iso.slice(0, 4)}</th><td>${m.items.join('<br>') || '—'}</td></tr>`).join('')}</tbody></table>
     <h2>Per animal — last given / next due</h2>
@@ -253,7 +293,7 @@ function visitPaper(id) {
   if (!v) return '<p>Visit not found.</p>';
   const r = analyseVisit(v);
   const tags = list => list.length ? list.map(a => `${esc(a.tag)} <small>(${esc(classLabel(a.species, a.cls))})</small>`).join(', ') : '—';
-  return farmHeader(`${v.mode === 'vaccinate' ? 'Vaccination' : 'Count'} report — ${fmtDate(v.date)}`,
+  return farmHeader(`${v.mode === 'vaccinate' ? 'Vaccination' : v.mode === 'headcount' ? 'Head count' : 'Count'} report — ${fmtDate(v.date)}`,
     `${esc(v.place || '')} · ${fmtDateTime(v.startedAt)}–${v.endedAt ? fmtTime(v.endedAt) : 'in progress'}${v.by ? ' · ' + esc(v.by) : ''}${v.gps ? ` · GPS ${v.gps.lat}, ${v.gps.lon}` : ''}`) + `
     <p><b>Head counted: ${r.headCount}</b> (${r.seen.length} tagged + ${r.untaggedTotal} without tag). Expected tagged: ${r.expected.length}. Not seen: ${r.notSeen.length}.</p>
     ${v.notes ? `<p>${esc(v.notes)}</p>` : ''}

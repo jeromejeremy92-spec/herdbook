@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import * as sync from '../sync.js';
 import { wipe } from '../db.js';
 import { esc, todayISO, fmtDateTime } from '../util.js';
-import { $, toast, confirmBox, download } from '../ui.js';
+import { $, toast, confirmBox, download, isInstalled, installSteps } from '../ui.js';
 
 export function home(el) {
   const render = () => {
@@ -57,11 +57,10 @@ export function home(el) {
 
       <div class="card">
         <h2>📱 Install on iPhone / iPad / Mac</h2>
-        <ol class="small">
-          <li><b>iPhone / iPad:</b> open this page in <b>Safari</b> → tap the <b>Share</b> button → <b>Add to Home Screen</b>. Open HerdBook from the new icon.</li>
-          <li><b>Mac:</b> in Safari choose <b>File → Add to Dock</b> (or in Chrome: the install icon in the address bar).</li>
-          <li>Open it once while you have internet. After that it works with no signal.</li>
-        </ol>
+        <p class="small">${isInstalled() ? '✅ You are using the installed app.' : '⚠️ You are using HerdBook in a browser tab.'} ${navigator.serviceWorker?.controller ? '✅ Ready to work with no signal.' : 'Open it once with internet to make it ready for no signal.'}</p>
+        ${installSteps()}
+        <p class="muted small">iPhone widgets (the boxes on the Home Screen) are only possible for App Store apps. The Home Screen icon is the offline way to have HerdBook on your phone.</p>
+        ${localStorage.getItem('hb-install-hint') === 'off' && !isInstalled() ? '<button class="btn small ghost" type="button" id="show-install">Show the install tip on the Count screen again</button>' : ''}
         <p class="small">Storage: ${navigator.storage ? '<span id="persist-status">checking…</span>' : 'unknown'}</p>
       </div>
 
@@ -97,6 +96,7 @@ export function home(el) {
     }
   });
   el.addEventListener('click', async e => {
+    if (e.target.id === 'show-install') { localStorage.removeItem('hb-install-hint'); toast('The tip is back on the Count screen'); e.target.remove(); return; }
     const id = e.target.id;
     if (id === 'save-server') {
       try { await sync.setServer($('#sb-url', el).value, $('#sb-key', el).value); toast('Saved'); render(); } catch (err) { toast(err.message, 'bad'); }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchTag, searchTags, parseQuery, duplicateTags } from '../js/tags.js';
-import { VACCINES, vaccineStatus, nextDueFor, programme } from '../js/vaccines.js';
+import { VACCINES, vaccineStatus, nextDueFor, programme, monthWindows, plannedNext, windowsLabel } from '../js/vaccines.js';
 import { mergeRecord, dedupeSightings } from '../js/merge.js';
 import { addMonths, ageMonths, daysBetween, cloudId, isUuid } from '../js/util.js';
 import { classAgeWarning } from '../js/model.js';
@@ -55,11 +55,14 @@ const V = k => VACCINES.find(v => v.key === k);
 const cow = { id: 'c1', species: 'cattle', cls: 'cow', birthDate: '2020-01-10' };
 const rec = (key, date, extra = {}) => ({ kind: 'health', type: 'vaccine', vaccineKey: key, date, ...extra });
 
-test('anthrax: compulsory yearly, overdue after 12 months', () => {
+test('anthrax: compulsory yearly, planned March–April, never later than 12 months', () => {
   assert.equal(vaccineStatus(V('anthrax_c'), cow, [], '2026-12-20').state, 'overdue');
   const st = vaccineStatus(V('anthrax_c'), cow, [rec('anthrax_c', '2026-03-15')], '2026-12-20');
   assert.equal(st.state, 'ok');
-  assert.equal(st.due, '2027-03-15');
+  assert.equal(st.due, '2027-03-01');
+  assert.equal(st.by, '2027-03-15'); // the law: within 12 months, even though the window runs to April
+  assert.equal(vaccineStatus(V('anthrax_c'), cow, [rec('anthrax_c', '2026-03-15')], '2027-03-05').state, 'due');
+  assert.equal(vaccineStatus(V('anthrax_c'), cow, [rec('anthrax_c', '2026-03-15')], '2027-03-16').state, 'overdue');
   assert.equal(vaccineStatus(V('anthrax_c'), cow, [rec('anthrax_c', '2025-03-15')], '2026-12-20').state, 'overdue');
 });
 
@@ -85,9 +88,39 @@ test('botulism: booster 4 weeks after first injection, then yearly', () => {
   assert.equal(st1.due, '2026-12-29');
   assert.match(st1.text, /dose 2 of 2/);
   const st2 = vaccineStatus(V('botulism_c'), cow, [rec('botulism_c', '2026-11-01'), rec('botulism_c', '2026-12-01')], '2026-12-20');
-  assert.equal(st2.due, '2027-12-01');
+  assert.equal(st2.due, '2027-03-01'); // course finished in December: next round with the herd in March
   assert.equal(nextDueFor(V('botulism_c'), '2026-12-01', 0), '2026-12-29');
-  assert.equal(nextDueFor(V('botulism_c'), '2026-12-29', 1), '2027-12-29');
+  assert.equal(nextDueFor(V('botulism_c'), '2026-12-29', 1), '2027-03-01');
+  // without planned months it is the plain yearly interval
+  const plain = { ...V('botulism_c'), months: [] };
+  assert.equal(nextDueFor(plain, '2026-12-29', 1), '2027-12-29');
+});
+
+test('planned months: windows, twice a year, farm changes', () => {
+  assert.deepEqual(monthWindows([3, 4]), [{ start: 3, len: 2 }]);
+  assert.deepEqual(monthWindows([3, 9]), [{ start: 3, len: 1 }, { start: 9, len: 1 }]);
+  assert.deepEqual(monthWindows([12, 1, 2]), [{ start: 12, len: 3 }]);
+  assert.equal(windowsLabel([3, 4, 9]), 'Mar–Apr and Sep');
+  // pulpy kidney: March and September
+  const pk = V('pk');
+  assert.equal(plannedNext(pk, '2026-03-12').due, '2026-09-01');
+  assert.equal(plannedNext(pk, '2026-09-20').due, '2027-03-01');
+  // lumpy skin: one window Sep–Nov; due from 1 Sep, overdue after 30 Nov
+  const lsd = V('lsd');
+  const n = plannedNext(lsd, '2026-10-05');
+  assert.equal(n.due, '2027-09-01');
+  assert.equal(n.by, '2027-11-30');
+  // a catch-up dose in December comes back onto the plan the next March (within 12 months)
+  assert.equal(plannedNext(V('anthrax_c'), '2026-12-10').due, '2027-03-01');
+  // the farm moves anthrax to September
+  const p = programme({ vaccinePlan: { anthrax_c: { months: [9] } } });
+  const ax = p.find(v => v.key === 'anthrax_c');
+  assert.deepEqual(ax.months, [9]);
+  assert.deepEqual(ax.suggestedMonths, [3, 4]);
+  assert.equal(vaccineStatus(ax, cow, [rec('anthrax_c', '2026-09-10')], '2027-09-03').state, 'due');
+  assert.equal(vaccineStatus(ax, cow, [rec('anthrax_c', '2026-09-10')], '2027-09-03').due, '2027-09-01');
+  // a date typed in by hand wins over the plan
+  assert.equal(vaccineStatus(ax, cow, [rec('anthrax_c', '2026-09-10', { nextDue: '2027-01-15', nextDueManual: true })], '2026-12-20').due, '2027-01-15');
 });
 
 test('species filter: bluetongue is sheep only', () => {

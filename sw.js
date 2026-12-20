@@ -1,11 +1,11 @@
 // Service worker: keeps the whole app on the device so it opens with no signal.
 // Bump VERSION whenever files change so devices pick up the update.
-const VERSION = 'herdbook-v5';
+const VERSION = 'herdbook-v6';
 const FILES = [
   './', './index.html', './config.js', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/util.js', './js/model.js', './js/tags.js', './js/vaccines.js', './js/merge.js',
   './js/db.js', './js/store.js', './js/sync.js', './js/ui.js', './js/analysis.js',
-  './js/views/count.js', './js/views/herd.js', './js/views/vaccines.js', './js/views/reports.js', './js/views/settings.js',
+  './js/views/count.js', './js/views/headcount.js', './js/views/herd.js', './js/views/vaccines.js', './js/views/reports.js', './js/views/settings.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

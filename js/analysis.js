@@ -17,8 +17,9 @@ export function expectedFor(visit) {
   return onFarm().filter(a => sp.has(a.species) && (!visit.campOnly || !visit.place || (a.camp || '') === visit.place));
 }
 
+/** Finished tag counts and vaccinating visits (head counts without tags are kept apart). */
 export function finishedVisits() {
-  return store.visitsNewestFirst().filter(v => v.endedAt);
+  return store.visitsNewestFirst().filter(v => v.endedAt && v.mode !== 'headcount');
 }
 
 /** The finished visit before `visit` that counted at least one of the same species. Prefers the same place. */

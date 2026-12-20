@@ -168,7 +168,7 @@ function addHealth(a) {
       if (t === 'v') {
         const v = prog.find(x => x.key === key);
         const prior = store.healthOfAnimal(a.id).filter(h => h.vaccineKey === key && h.date < date).length;
-        Object.assign(rec, { type: 'vaccine', vaccineKey: key, name: v.name, nextDue: f.get('nextDue') || nextDueFor(v, date, prior) });
+        Object.assign(rec, { type: 'vaccine', vaccineKey: key, name: v.name, nextDue: f.get('nextDue') || nextDueFor(v, date, prior), nextDueManual: !!f.get('nextDue') });
       } else {
         Object.assign(rec, { type: 'treatment', treatmentKey: key, name: TREATMENTS.find(x => x.key === key).name, nextDue: f.get('nextDue') || null });
       }

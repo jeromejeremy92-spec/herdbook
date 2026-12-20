@@ -6,6 +6,7 @@ import { persist } from './db.js';
 import { $, toast } from './ui.js';
 import { esc } from './util.js';
 import * as count from './views/count.js';
+import * as headcount from './views/headcount.js';
 import * as herd from './views/herd.js';
 import * as vax from './views/vaccines.js';
 import * as reports from './views/reports.js';
@@ -15,12 +16,15 @@ const routes = [
   [/^#\/count$/, count.home, 'count'],
   [/^#\/start\/(count|vaccinate)$/, count.start, 'count'],
   [/^#\/visit\/([\w-]+)$/, count.visit, 'count'],
+  [/^#\/headcount$/, headcount.home, 'headcount'],
+  [/^#\/headcount\/([\w-]+)$/, headcount.edit, 'headcount'],
   [/^#\/herd$/, herd.list, 'herd'],
   [/^#\/check$/, herd.check, 'herd'],
   [/^#\/animal\/new$/, herd.edit, 'herd'],
   [/^#\/animal\/([\w-]+)\/edit$/, herd.edit, 'herd'],
   [/^#\/animal\/([\w-]+)$/, herd.detail, 'herd'],
   [/^#\/vaccines$/, vax.home, 'vaccines'],
+  [/^#\/vaccines\/calendar$/, vax.calendar, 'vaccines'],
   [/^#\/vaccine\/([\w-]+)$/, vax.one, 'vaccines'],
   [/^#\/reports$/, reports.home, 'reports'],
   [/^#\/report\/([\w-]+)(?:\/([\w-]+))?$/, reports.show, 'reports'],
