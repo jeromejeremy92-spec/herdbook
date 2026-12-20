@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>HerdBook</title>
+  <meta name="description" content="Offline livestock register, counts and vaccination records for cattle, sheep and goats.">
+  <meta name="theme-color" content="#1f4d2b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HerdBook">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script src="config.js"></script>
+</head>
+<body>
+  <header class="top no-print">
+    <div class="brand"><span class="logo">🏷️</span> HerdBook <small id="farm-name"></small></div>
+    <button id="sync-chip" class="sync-chip" type="button">…</button>
+  </header>
+  <div id="update-bar" class="update-bar no-print" hidden>A new version of HerdBook is ready. <button class="btn small">Update now</button></div>
+  <main id="view"><p class="center muted">Loading…</p></main>
+  <nav class="tabs no-print" aria-label="Main">
+    <a href="#/count" data-tab="count"><span>✓</span>Count</a>
+    <a href="#/herd" data-tab="herd"><span>🐄</span>Herd</a>
+    <a href="#/vaccines" data-tab="vaccines"><span>💉</span>Vaccines</a>
+    <a href="#/reports" data-tab="reports"><span>🖨</span>Reports</a>
+    <a href="#/settings" data-tab="settings"><span>⚙️</span>Settings</a>
+  </nav>
+  <div id="modal-root" class="no-print"></div>
+  <div id="toast" class="no-print" aria-live="polite"></div>
+  <noscript>HerdBook needs JavaScript.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

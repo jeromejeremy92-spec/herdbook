@@ -1,0 +1,135 @@
+// Run: node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { matchTag, searchTags, parseQuery, duplicateTags } from '../js/tags.js';
+import { VACCINES, vaccineStatus, nextDueFor, programme } from '../js/vaccines.js';
+import { mergeRecord, dedupeSightings } from '../js/merge.js';
+import { addMonths, ageMonths, daysBetween } from '../js/util.js';
+import { classAgeWarning } from '../js/model.js';
+
+const herd = ['9125648', '9125649', '9135648', '9125600', '123456789', 'VS0042'].map((tag, i) => ({ id: 'a' + i, tag }));
+
+test('example from the farmer: 912 then 48 finds 9125648', () => {
+  for (const q of ['912 48', '912.48', '912*48', '91248']) {
+    const r = searchTags(herd, q);
+    assert.ok(r.length >= 1, q);
+    assert.equal(r[0].animal.tag, '9125648', q);
+  }
+});
+
+test('912.48 does not match tags that do not end in 48', () => {
+  const r = searchTags(herd, '912.48').map(x => x.animal.tag);
+  assert.ok(!r.includes('9125649'));
+  assert.ok(!r.includes('9125600'));
+  assert.ok(!r.includes('9135648')); // 913… does not contain 912
+  assert.deepEqual(r, ['9125648']);
+});
+
+test('exact tag ranks first', () => {
+  assert.equal(searchTags(herd, '9125648')[0].score, 100);
+});
+
+test('last digits only', () => {
+  const r = searchTags(herd, '5649');
+  assert.equal(r[0].animal.tag, '9125649');
+});
+
+test('letters in tags and highlighting ranges', () => {
+  const m = matchTag('VS0042', 'vs 42');
+  assert.ok(m);
+  assert.deepEqual(m.ranges, [[0, 2], [4, 6]]);
+});
+
+test('no match returns empty', () => {
+  assert.deepEqual(searchTags(herd, '777'), []);
+  assert.deepEqual(parseQuery('  '), []);
+});
+
+test('duplicate tags are found', () => {
+  const d = duplicateTags([{ id: 1, tag: '9125648' }, { id: 2, tag: '912 5648' }, { id: 3, tag: '1' }]);
+  assert.equal(d.length, 1);
+  assert.equal(d[0].animals.length, 2);
+});
+
+const V = k => VACCINES.find(v => v.key === k);
+const cow = { id: 'c1', species: 'cattle', cls: 'cow', birthDate: '2020-01-10' };
+const rec = (key, date, extra = {}) => ({ kind: 'health', type: 'vaccine', vaccineKey: key, date, ...extra });
+
+test('anthrax: compulsory yearly, overdue after 12 months', () => {
+  assert.equal(vaccineStatus(V('anthrax_c'), cow, [], '2026-12-20').state, 'overdue');
+  const st = vaccineStatus(V('anthrax_c'), cow, [rec('anthrax_c', '2026-03-15')], '2026-12-20');
+  assert.equal(st.state, 'ok');
+  assert.equal(st.due, '2027-03-15');
+  assert.equal(vaccineStatus(V('anthrax_c'), cow, [rec('anthrax_c', '2025-03-15')], '2026-12-20').state, 'overdue');
+});
+
+test('anthrax: calf under 3 months is too young', () => {
+  const calf = { species: 'cattle', cls: 'calf_f', birthDate: '2026-11-01' };
+  const st = vaccineStatus(V('anthrax_c'), calf, [], '2026-12-20');
+  assert.equal(st.state, 'too-young');
+  assert.equal(st.due, '2027-02-01');
+});
+
+test('brucellosis: heifers only, once, missed when too old', () => {
+  const bull = { species: 'cattle', cls: 'bull', birthDate: '2026-06-01' };
+  assert.equal(vaccineStatus(V('brucella_c'), bull, [], '2026-12-20').state, 'na');
+  const heiferCalf = { species: 'cattle', cls: 'calf_f', birthDate: '2026-07-01' };
+  assert.ok(['due', 'overdue'].includes(vaccineStatus(V('brucella_c'), heiferCalf, [], '2026-12-20').state));
+  assert.equal(vaccineStatus(V('brucella_c'), heiferCalf, [rec('brucella_c', '2026-12-01')], '2027-12-20').state, 'done');
+  const old = { species: 'cattle', cls: 'heifer', birthDate: '2024-01-01' };
+  assert.equal(vaccineStatus(V('brucella_c'), old, [], '2026-12-20').state, 'missed');
+});
+
+test('botulism: booster 4 weeks after first injection, then yearly', () => {
+  const st1 = vaccineStatus(V('botulism_c'), cow, [rec('botulism_c', '2026-12-01')], '2026-12-20');
+  assert.equal(st1.due, '2026-12-29');
+  assert.match(st1.text, /dose 2 of 2/);
+  const st2 = vaccineStatus(V('botulism_c'), cow, [rec('botulism_c', '2026-11-01'), rec('botulism_c', '2026-12-01')], '2026-12-20');
+  assert.equal(st2.due, '2027-12-01');
+  assert.equal(nextDueFor(V('botulism_c'), '2026-12-01', 0), '2026-12-29');
+  assert.equal(nextDueFor(V('botulism_c'), '2026-12-29', 1), '2027-12-29');
+});
+
+test('species filter: bluetongue is sheep only', () => {
+  assert.equal(vaccineStatus(V('bluetongue'), { species: 'goat', cls: 'doe' }, [], '2026-12-20').state, 'na');
+});
+
+test('programme respects on/off settings and custom vaccines', () => {
+  const p = programme({ vaccinePlan: { anthrax_c: { enabled: false } }, customVaccines: [{ key: 'c_x', name: 'Orf', species: ['sheep'], repeatMonths: 12 }] });
+  assert.equal(p.find(v => v.key === 'anthrax_c').enabled, false);
+  assert.equal(p.find(v => v.key === 'cbpp').enabled, false);
+  assert.equal(p.find(v => v.key === 'c_x').enabled, true);
+});
+
+test('sync merge: newest edit wins, ties are deterministic', () => {
+  const a = { id: 1, updatedAt: 100, deviceId: 'A', v: 'phone' };
+  const b = { id: 1, updatedAt: 200, deviceId: 'B', v: 'ipad' };
+  assert.equal(mergeRecord(a, b).keep.v, 'ipad');
+  assert.equal(mergeRecord(b, a).keep.v, 'ipad');
+  assert.equal(mergeRecord(b, a).push, true);
+  assert.equal(mergeRecord(null, a).changed, true);
+  const t1 = { id: 1, updatedAt: 5, deviceId: 'A' }, t2 = { id: 1, updatedAt: 5, deviceId: 'B' };
+  assert.equal(mergeRecord(t1, t2).keep.deviceId, mergeRecord(t2, t1).keep.deviceId);
+});
+
+test('same animal ticked on two phones counts once', () => {
+  const s = dedupeSightings([
+    { id: 1, visitId: 'v', animalId: 'x', seenAt: 20 },
+    { id: 2, visitId: 'v', animalId: 'x', seenAt: 10 },
+    { id: 3, visitId: 'v', animalId: 'y', seenAt: 30 },
+    { id: 4, visitId: 'v', animalId: 'z', seenAt: 30, deleted: true },
+  ]);
+  assert.equal(s.length, 2);
+  assert.equal(s.find(x => x.animalId === 'x').id, 2);
+});
+
+test('date helpers', () => {
+  assert.equal(addMonths('2026-01-31', 1), '2026-02-28');
+  assert.equal(ageMonths('2026-01-15', '2026-12-20'), 11);
+  assert.equal(daysBetween('2026-12-01', '2026-12-29'), 28);
+});
+
+test('class/age check suggests reclassifying old calves', () => {
+  assert.match(classAgeWarning({ species: 'cattle', cls: 'calf_f' }, 14), /Heifer/);
+  assert.equal(classAgeWarning({ species: 'cattle', cls: 'cow' }, 50), null);
+});
