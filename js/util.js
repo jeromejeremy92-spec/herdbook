@@ -11,6 +11,26 @@ export function uid() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = s => UUID_RE.test(String(s));
+
+/**
+ * The id a record is stored under in the cloud, whose id column only takes UUIDs.
+ * Records with a fixed name instead (the farm settings, id 'farm') get a UUID worked out
+ * from the farm account and the name: every device of one account arrives at the same one,
+ * and two accounts never share it. The record keeps its own id inside its data.
+ */
+export async function cloudId(rec, account) {
+  if (isUuid(rec.id)) return rec.id;
+  if (!account) throw new Error('Sign in to cloud sync first (Settings).');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`herdbook:${account}:${rec.kind}:${rec.id}`));
+  const b = new Uint8Array(digest).slice(0, 16);
+  b[6] = (b[6] & 0x0f) | 0x50; // name-based UUID
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 

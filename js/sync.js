@@ -7,6 +7,7 @@
 
 import * as db from './db.js';
 import * as store from './store.js';
+import { cloudId } from './util.js';
 
 const PAGE = 1000;
 const PUSH_BATCH = 250;
@@ -113,10 +114,11 @@ async function accessToken() {
 }
 
 // ---------- sync ----------
-function toRow(r) {
+async function toRow(r) {
   const data = { ...r };
   delete data._dirty;
-  return { id: r.id, kind: r.kind, data, updated_at: r.updatedAt, deleted: !!r.deleted };
+  // data.id keeps the record's own id (e.g. 'farm'); the row id is always a UUID.
+  return { id: await cloudId(r, cfg.userId), kind: r.kind, data, updated_at: r.updatedAt, deleted: !!r.deleted };
 }
 
 async function pull() {
@@ -130,7 +132,7 @@ async function pull() {
     const q = `/rest/v1/records?select=id,kind,data,updated_at,deleted,server_ts&server_ts=gte.${encodeURIComponent(since)}&order=server_ts.asc,id.asc&limit=${PAGE}&offset=${offset}`;
     const rows = await call(q);
     if (!rows || !rows.length) break;
-    const recs = rows.map(row => ({ ...row.data, id: row.id, kind: row.kind, updatedAt: Number(row.updated_at), deleted: !!row.deleted }));
+    const recs = rows.map(row => ({ ...row.data, id: row.data?.id || row.id, kind: row.kind, updatedAt: Number(row.updated_at), deleted: !!row.deleted }));
     changed += await store.applyRemote(recs);
     got += rows.length;
     for (const row of rows) if (row.server_ts > maxTs) maxTs = row.server_ts;
@@ -148,7 +150,7 @@ async function push() {
     const batch = pending.slice(i, i + PUSH_BATCH);
     await call('/rest/v1/records?on_conflict=id', {
       method: 'POST',
-      body: batch.map(toRow),
+      body: await Promise.all(batch.map(toRow)),
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
       timeout: 45000,
     });

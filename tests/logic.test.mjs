@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { matchTag, searchTags, parseQuery, duplicateTags } from '../js/tags.js';
 import { VACCINES, vaccineStatus, nextDueFor, programme } from '../js/vaccines.js';
 import { mergeRecord, dedupeSightings } from '../js/merge.js';
-import { addMonths, ageMonths, daysBetween } from '../js/util.js';
+import { addMonths, ageMonths, daysBetween, cloudId, isUuid } from '../js/util.js';
 import { classAgeWarning } from '../js/model.js';
 
 const herd = ['9125648', '9125649', '9135648', '9125600', '123456789', 'VS0042'].map((tag, i) => ({ id: 'a' + i, tag }));
@@ -132,4 +132,17 @@ test('date helpers', () => {
 test('class/age check suggests reclassifying old calves', () => {
   assert.match(classAgeWarning({ species: 'cattle', cls: 'calf_f' }, 14), /Heifer/);
   assert.equal(classAgeWarning({ species: 'cattle', cls: 'cow' }, 50), null);
+});
+
+test('cloud ids: every record is stored under a UUID, farm settings per account', async () => {
+  const animal = { id: '3f1c2b9e-8a4d-4c1f-9b2e-7d6a5c4b3a21', kind: 'animal' };
+  assert.equal(await cloudId(animal, 'acct-1'), animal.id); // real UUIDs pass through untouched
+  const farm = { id: 'farm', kind: 'settings' };
+  const a1 = await cloudId(farm, '11111111-1111-4111-8111-111111111111');
+  const a1again = await cloudId(farm, '11111111-1111-4111-8111-111111111111');
+  const a2 = await cloudId(farm, '22222222-2222-4222-8222-222222222222');
+  assert.ok(isUuid(a1), a1);
+  assert.equal(a1, a1again); // every device of one account agrees
+  assert.notEqual(a1, a2);   // two accounts never clash
+  await assert.rejects(cloudId(farm, null)); // never guess an id without an account
 });
